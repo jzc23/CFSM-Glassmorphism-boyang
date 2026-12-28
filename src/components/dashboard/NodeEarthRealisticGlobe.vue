@@ -12,6 +12,7 @@ import EARTH_NIGHT_TEXTURE from '@/assets/earth/earth-night.jpg'
 import EARTH_BUMP_MAP from '@/assets/earth/earth-topology.png'
 import EARTH_SPECULAR_MAP from '@/assets/earth/earth-water.png'
 import { useServerGeoClusters } from '@/composables/useServerGeoClusters'
+import { buildGeoFlowArcs, type GeoFlowArc } from '@/domain/earth-arcs'
 import { flagUrl } from '@/utils/flags'
 import type { GlassServer } from '@/types/glassmorphism'
 
@@ -77,6 +78,8 @@ const labelsData = computed<GlobeLabel[]>(() => regionClusters.value.map((cluste
   code: cluster.code,
 })))
 
+const arcsData = computed<GeoFlowArc[]>(() => buildGeoFlowArcs(regionClusters.value))
+
 function earthTextureUrl(): string {
   return props.isDark ? EARTH_NIGHT_TEXTURE : EARTH_DAY_TEXTURE
 }
@@ -86,6 +89,18 @@ function pointColor(point: object): string {
   if (data.onlineServers > 0)
     return props.isDark ? 'rgba(34, 211, 238, 1)' : 'rgba(2, 132, 199, 0.98)'
   return props.isDark ? 'rgba(250, 204, 21, 0.92)' : 'rgba(202, 138, 4, 0.88)'
+}
+
+function arcColor(arc: object): [string, string] {
+  const data = arc as GeoFlowArc
+  if (!data.online) {
+    return props.isDark
+      ? ['rgba(250, 204, 21, 0.82)', 'rgba(251, 146, 60, 0.45)']
+      : ['rgba(202, 138, 4, 0.78)', 'rgba(234, 88, 12, 0.4)']
+  }
+  return props.isDark
+    ? ['rgba(34, 211, 238, 0.95)', 'rgba(99, 102, 241, 0.85)']
+    : ['rgba(2, 132, 199, 0.9)', 'rgba(59, 130, 246, 0.75)']
 }
 
 function createLabelElement(data: object): HTMLElement {
@@ -143,6 +158,7 @@ function applyMaterialStyle(): void {
   globeMaterial.needsUpdate = true
   globe
     .pointColor(pointColor)
+    .arcColor(arcColor)
     .ringColor(() => (props.isDark ? 'rgba(45, 212, 191, 0.34)' : 'rgba(14, 165, 233, 0.28)'))
     .atmosphereColor(props.isDark ? '#38bdf8' : '#60a5fa')
     .atmosphereAltitude(props.isDark ? 0.14 : 0.11)
@@ -152,6 +168,7 @@ function syncDataToGlobe(): void {
   if (!globe) return
   globe
     .pointsData(pointsData.value)
+    .arcsData(arcsData.value)
     .ringsData(pointsData.value)
     .htmlElementsData(labelsData.value)
 }
@@ -188,6 +205,19 @@ async function startGlobe(): Promise<void> {
       .pointColor(pointColor)
       .pointsMerge(false)
       .pointsTransitionDuration(500)
+      .arcsData(arcsData.value)
+      .arcStartLat('startLat')
+      .arcStartLng('startLng')
+      .arcEndLat('endLat')
+      .arcEndLng('endLng')
+      .arcColor(arcColor)
+      .arcStroke(0.55)
+      .arcAltitudeAutoScale(0.36)
+      .arcDashLength(0.42)
+      .arcDashGap(0.62)
+      .arcDashInitialGap('initialGap')
+      .arcDashAnimateTime('animateTime')
+      .arcsTransitionDuration(400)
       .ringsData(pointsData.value)
       .ringLat('lat')
       .ringLng('lng')

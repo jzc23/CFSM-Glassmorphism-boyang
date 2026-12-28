@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { COBEOptions, Globe, Marker } from 'cobe'
+import type { Arc, COBEOptions, Globe, Marker } from 'cobe'
 import type { ComponentPublicInstance } from 'vue'
 import {
   useDocumentVisibility,
@@ -10,6 +10,7 @@ import {
 import createGlobe from 'cobe'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useServerGeoClusters } from '@/composables/useServerGeoClusters'
+import { buildGeoFlowArcs } from '@/domain/earth-arcs'
 import { flagUrl, hideMissingFlag } from '@/utils/flags'
 import type { GlassServer } from '@/types/glassmorphism'
 
@@ -181,6 +182,15 @@ function getDevicePixelRatio(): number {
   return Math.min(window.devicePixelRatio || 1, 2)
 }
 
+const cobeArcs = computed<Arc[]>(() => buildGeoFlowArcs(regionClusters.value).map((arc) => ({
+  id: arc.id,
+  from: [arc.startLat, arc.startLng],
+  to: [arc.endLat, arc.endLng],
+  color: arc.online
+    ? (props.isDark ? [0.13, 0.83, 0.93] : [0.05, 0.52, 0.91])
+    : (props.isDark ? [0.98, 0.80, 0.08] : [0.79, 0.54, 0.02]),
+})))
+
 function buildInitialOptions(): COBEOptions {
   const colors = themeColors.value
   const { width, height } = getRenderSize()
@@ -200,6 +210,10 @@ function buildInitialOptions(): COBEOptions {
     glowColor: colors.glowColor,
     markers: markers.value,
     markerElevation: 0,
+    arcs: cobeArcs.value,
+    arcColor: props.isDark ? [0.18, 0.82, 0.96] : [0.05, 0.45, 0.92],
+    arcWidth: 0.6,
+    arcHeight: 0.28,
   }
 }
 

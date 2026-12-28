@@ -231,14 +231,31 @@ function buildTargetBars(
   })
 }
 
+const DEFAULT_PLACEHOLDER_ENTRIES: readonly GlassLatencyMetric[] = [
+  { target: 'ct', label: '电信', latency: false, packetLoss: false },
+  { target: 'cm', label: '移动', latency: false, packetLoss: false },
+  { target: 'cu', label: '联通', latency: false, packetLoss: false },
+]
+
+function formatCardLatency(value: GlassLatencyMetric['latency']): string {
+  const formatted = formatLatency(value)
+  return formatted === '-' ? '- ms' : formatted
+}
+
+function formatCardLoss(value: GlassLatencyMetric['packetLoss']): string {
+  const formatted = formatProbePercent(value)
+  return formatted === '-' ? '-%' : formatted
+}
+
 /**
  * 构建节点卡片底部「延迟 / 丢包」双面板的多运营商行模型。
  *
- * 排序对齐 probes.boyang.hu（联通 → 电信 → 移动 → BGP → 其余节点），
- * 每行自带独立 20 格时间桶柱带与窗口均值/最新值切换。
+ * 排序为 电信 → 移动 → 联通 → BGP → 其余节点；
+ * 当当前筛选（如 ICMP / IPv6）下没有匹配数据时，保留运营商骨架并以 20 格空色块及 `- ms` / `-%` 占位。
  */
 export function buildNodeCardCarrierRows(options: {
   entries: readonly GlassLatencyMetric[]
+  placeholderEntries?: readonly GlassLatencyMetric[]
   latencySeries: ProbeSeriesMap
   packetLossSeries: ProbeSeriesMap
   valueMode: ProbeValueMode
@@ -247,7 +264,14 @@ export function buildNodeCardCarrierRows(options: {
   subtitle: string
   rows: NodeCardCarrierRow[]
 } {
-  const sorted = [...options.entries].sort((a, b) => {
+  const isEmptySelection = options.entries.length === 0
+  const sourceEntries = isEmptySelection
+    ? (options.placeholderEntries && options.placeholderEntries.length > 0
+      ? options.placeholderEntries
+      : DEFAULT_PLACEHOLDER_ENTRIES)
+    : options.entries
+
+  const sorted = [...sourceEntries].sort((a, b) => {
     const toneA = classifyCarrierTone(a.target, a.label)
     const toneB = classifyCarrierTone(b.target, b.label)
     return CARRIER_PRIORITY_BY_TONE[toneA] - CARRIER_PRIORITY_BY_TONE[toneB]
@@ -258,16 +282,32 @@ export function buildNodeCardCarrierRows(options: {
   const rows: NodeCardCarrierRow[] = visible.map((entry) => {
     const tone = classifyCarrierTone(entry.target, entry.label)
     const rowLabel = cleanRowLabel(entry.label, stripPrefix)
+
+    if (isEmptySelection) {
+      return {
+        target: entry.target,
+        label: rowLabel,
+        fullLabel: entry.label,
+        tone,
+        latencyText: '- ms',
+        lossText: '-%',
+        latencyTitle: `${entry.label} 暂无数据`,
+        lossTitle: `${entry.label} 暂无数据`,
+        latencyBars: emptyBars(`lat-${entry.target}`),
+        lossBars: emptyBars(`loss-${entry.target}`),
+      }
+    }
+
     const latWindow = windowAverage(options.latencySeries, entry.target)
     const losWindow = windowAverage(options.packetLossSeries, entry.target)
     const useLatest = options.valueMode === 'latest'
 
     const latencyText = useLatest || latWindow.value === null
-      ? formatLatency(entry.latency)
-      : formatLatency(latWindow.value)
+      ? formatCardLatency(entry.latency)
+      : formatCardLatency(latWindow.value)
     const lossText = useLatest || losWindow.value === null
-      ? formatProbePercent(entry.packetLoss)
-      : formatProbePercent(losWindow.value)
+      ? formatCardLoss(entry.packetLoss)
+      : formatCardLoss(losWindow.value)
 
     const latencyTitle = useLatest || latWindow.samples === 0
       ? `${entry.label} 最近一次上报：${latencyText}`

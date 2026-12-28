@@ -184,6 +184,7 @@ const filteredLatencyEntries = computed(() => filterProbeEntries(props.server.la
 
 const carrierProbeView = computed(() => buildNodeCardCarrierRows({
   entries: filteredLatencyEntries.value,
+  placeholderEntries: props.server.latency,
   latencySeries: props.server.history.latencySeries,
   packetLossSeries: props.server.history.packetLossSeries,
   valueMode: 'avg',

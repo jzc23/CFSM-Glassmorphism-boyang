@@ -4,6 +4,7 @@ import EARTH_DAY_TEXTURE from '@/assets/earth/earth-blue-marble.jpg'
 import EARTH_BUMP_MAP from '@/assets/earth/earth-topology.png'
 import EARTH_SPECULAR_MAP from '@/assets/earth/earth-water.png'
 import { useServerGeoClusters } from '@/composables/useServerGeoClusters'
+import { buildGeoFlowArcs } from '@/domain/earth-arcs'
 import { flagUrl, hideMissingFlag } from '@/utils/flags'
 import type { GlassServer } from '@/types/glassmorphism'
 
@@ -40,6 +41,14 @@ interface ClusterMarker {
   x: number
   y: number
   statusClass: string
+}
+
+interface MapFlowArc {
+  id: string
+  path: string
+  online: boolean
+  duration: string
+  delay: string
 }
 
 const {
@@ -93,6 +102,22 @@ const clusterMarkers = computed<ClusterMarker[]>(() => regionClusters.value.map(
     statusClass: cluster.onlineServers > 0 ? 'is-online' : 'is-offline',
   }
 }))
+
+const flowArcs = computed<MapFlowArc[]>(() => buildGeoFlowArcs(regionClusters.value).map((arc) => {
+  const start = projectCoord([arc.startLat, arc.startLng])
+  const end = projectCoord([arc.endLat, arc.endLng])
+  const midX = (start.x + end.x) / 2
+  const dist = Math.hypot(end.x - start.x, end.y - start.y)
+  const lift = clamp(dist * 0.22, 26, 140)
+  const ctrlY = Math.max(MAP_PADDING, (start.y + end.y) / 2 - lift)
+  return {
+    id: arc.id,
+    path: `M ${start.x.toFixed(1)} ${start.y.toFixed(1)} Q ${midX.toFixed(1)} ${ctrlY.toFixed(1)} ${end.x.toFixed(1)} ${end.y.toFixed(1)}`,
+    online: arc.online,
+    duration: `${(arc.animateTime / 1000).toFixed(2)}s`,
+    delay: `-${(arc.initialGap * arc.animateTime / 1000).toFixed(2)}s`,
+  }
+}))
 </script>
 
 <template>
@@ -111,6 +136,14 @@ const clusterMarkers = computed<ClusterMarker[]>(() => regionClusters.value.map(
               <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#ffffff" flood-opacity="0.14" />
               <feDropShadow dx="0" dy="-5" stdDeviation="9" flood-color="#082f49" flood-opacity="0.16" />
             </filter>
+            <linearGradient id="earth-flow-online" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.95" />
+              <stop offset="100%" stop-color="#60a5fa" stop-opacity="0.85" />
+            </linearGradient>
+            <linearGradient id="earth-flow-offline" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#facc15" stop-opacity="0.82" />
+              <stop offset="100%" stop-color="#fb923c" stop-opacity="0.55" />
+            </linearGradient>
           </defs>
 
           <image
@@ -127,6 +160,22 @@ const clusterMarkers = computed<ClusterMarker[]>(() => regionClusters.value.map(
             :height="TEXTURE_FULL_HEIGHT" preserveAspectRatio="none" class="earth-image earth-image-water"
           />
           <rect :width="MAP_WIDTH" :height="MAP_HEIGHT" class="earth-overlay" />
+
+          <g v-if="flowArcs.length > 0" class="flow-arcs">
+            <template v-for="arc in flowArcs" :key="arc.id">
+              <path
+                :d="arc.path"
+                class="flow-arc-track"
+                :class="arc.online ? 'is-online' : 'is-offline'"
+              />
+              <path
+                :d="arc.path"
+                class="flow-arc-beam"
+                :class="arc.online ? 'is-online' : 'is-offline'"
+                :style="{ animationDuration: arc.duration, animationDelay: arc.delay }"
+              />
+            </template>
+          </g>
 
           <g class="city-points">
             <template v-for="marker in clusterMarkers" :key="`${marker.id}-point`">
@@ -594,6 +643,58 @@ const clusterMarkers = computed<ClusterMarker[]>(() => regionClusters.value.map(
     --legend-copy-line-height: 0.94;
     --legend-name-font-size: 0.44rem;
     --legend-meta-font-size: 0.32rem;
+  }
+}
+
+.flow-arc-track {
+  fill: none;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  opacity: 0.24;
+}
+
+.flow-arc-track.is-online {
+  stroke: #38bdf8;
+}
+
+.flow-arc-track.is-offline {
+  stroke: #facc15;
+}
+
+.flow-arc-beam {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 56 260;
+  stroke-dashoffset: 316;
+  animation-name: earth-arc-flow;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  filter: drop-shadow(0 0 4px rgb(34 211 238 / 65%));
+}
+
+.flow-arc-beam.is-online {
+  stroke: url(#earth-flow-online);
+}
+
+.flow-arc-beam.is-offline {
+  stroke: url(#earth-flow-offline);
+}
+
+@keyframes earth-arc-flow {
+  from {
+    stroke-dashoffset: 316;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-arc-beam {
+    animation: none;
+    stroke-dasharray: none;
+    opacity: 0.6;
   }
 }
 </style>

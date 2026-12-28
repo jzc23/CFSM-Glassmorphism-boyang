@@ -130,5 +130,21 @@ describe('node-card-probes (probes.boyang.hu 风格多运营商面板)', () => {
     expect(filterProbeEntries(untagged, { protocol: 'tcp', ipFamily: 'ipv4' })).toHaveLength(2)
     expect(filterProbeEntries(untagged, { protocol: 'icmp', ipFamily: 'ipv4' })).toEqual([])
     expect(filterProbeEntries(untagged, { protocol: 'tcp', ipFamily: 'ipv6' })).toEqual([])
+
+    const emptyView = buildNodeCardCarrierRows({
+      entries: [],
+      placeholderEntries: untagged,
+      latencySeries: {},
+      packetLossSeries: {},
+      valueMode: 'avg',
+      maxRows: 3,
+    })
+    expect(emptyView.rows.map((row) => [row.label, row.latencyText, row.lossText])).toEqual([
+      ['电信', '- ms', '-%'],
+      ['联通', '- ms', '-%'],
+    ])
+    expect(emptyView.rows[0]?.latencyBars).toHaveLength(20)
+    expect(emptyView.rows[0]?.latencyBars.every((bar) => bar.className === 'is-empty')).toBe(true)
+    expect(emptyView.rows[0]?.lossBars.every((bar) => bar.className === 'is-empty')).toBe(true)
   })
 })
