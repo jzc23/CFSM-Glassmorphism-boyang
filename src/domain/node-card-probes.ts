@@ -1,0 +1,298 @@
+import type { ProbeTarget } from '@/types/cfsm'
+import type { GlassLatencyMetric, GlassLatencySample } from '@/types/glassmorphism'
+import { probeSeriesFor, windowAverage, type ProbeSeriesMap } from '@/domain/probe-window'
+import { formatLatency, formatProbePercent, normalizeTimestampMilliseconds } from '@/utils/format'
+
+export type CarrierTone = 'unicom' | 'telecom' | 'mobile' | 'bgp' | 'other-1' | 'other-2' | 'other-3' | 'other-4'
+export type ProbeProtocolFilter = 'tcp' | 'icmp'
+export type ProbeIpFamilyFilter = 'ipv4' | 'ipv6'
+export type ProbeValueMode = 'avg' | 'latest'
+
+export interface ProbeBarSegment {
+  key: string
+  className: string
+  title?: string
+}
+
+export interface NodeCardCarrierRow {
+  target: ProbeTarget
+  label: string
+  fullLabel: string
+  tone: CarrierTone
+  latencyText: string
+  lossText: string
+  latencyTitle?: string
+  lossTitle?: string
+  latencyBars: ProbeBarSegment[]
+  lossBars: ProbeBarSegment[]
+}
+
+export interface ProbeFilterCapabilities {
+  hasProtocolFilter: boolean
+  hasIpFamilyFilter: boolean
+}
+
+const EMPTY_PING_BAR_COUNT = 20
+
+const CARRIER_DOT_BY_TARGET: Record<ProbeTarget, CarrierTone> = {
+  cu: 'unicom',
+  ct: 'telecom',
+  cm: 'mobile',
+  bd: 'bgp',
+  node_1: 'other-1',
+  node_2: 'other-2',
+  node_3: 'other-3',
+  node_4: 'other-4',
+}
+
+const CARRIER_PRIORITY_BY_TONE: Record<CarrierTone, number> = {
+  unicom: 0,
+  telecom: 1,
+  mobile: 2,
+  bgp: 3,
+  'other-1': 4,
+  'other-2': 5,
+  'other-3': 6,
+  'other-4': 7,
+}
+
+export function classifyCarrierTone(target: ProbeTarget, label: string): CarrierTone {
+  const lower = label.toLowerCase()
+  if (lower.includes('联通') || lower.includes('unicom') || lower.includes('-cu')) return 'unicom'
+  if (lower.includes('电信') || lower.includes('telecom') || lower.includes('-ct')) return 'telecom'
+  if (lower.includes('移动') || lower.includes('mobile') || lower.includes('-cm')) return 'mobile'
+  if (lower.includes('bgp') || lower.includes('教育') || lower.includes('cernet')) return 'bgp'
+  return CARRIER_DOT_BY_TARGET[target]
+}
+
+export function detectProtocolTag(label: string): ProbeProtocolFilter | null {
+  const lower = label.toLowerCase()
+  const hasTcp = /\btcp\b|tcping/i.test(lower)
+  const hasIcmp = /\bicmp\b|\bping\b/i.test(lower)
+  if (hasTcp && !hasIcmp) return 'tcp'
+  if (hasIcmp && !hasTcp) return 'icmp'
+  return null
+}
+
+export function detectIpFamilyTag(label: string): ProbeIpFamilyFilter | null {
+  const lower = label.toLowerCase()
+  const hasV4 = /\bipv4\b|\bv4\b/i.test(lower)
+  const hasV6 = /\bipv6\b|\bv6\b/i.test(lower)
+  if (hasV4 && !hasV6) return 'ipv4'
+  if (hasV6 && !hasV4) return 'ipv6'
+  return null
+}
+
+export function detectFilterCapabilities(entries: readonly GlassLatencyMetric[]): ProbeFilterCapabilities {
+  const protocols = new Set<ProbeProtocolFilter>()
+  const families = new Set<ProbeIpFamilyFilter>()
+  for (const entry of entries) {
+    const protocol = detectProtocolTag(entry.label)
+    if (protocol) protocols.add(protocol)
+    const family = detectIpFamilyTag(entry.label)
+    if (family) families.add(family)
+  }
+  return {
+    hasProtocolFilter: protocols.size >= 2,
+    hasIpFamilyFilter: families.size >= 2,
+  }
+}
+
+export function filterProbeEntries(
+  entries: readonly GlassLatencyMetric[],
+  options: {
+    protocol?: ProbeProtocolFilter | null
+    ipFamily?: ProbeIpFamilyFilter | null
+  },
+): GlassLatencyMetric[] {
+  const filtered = entries.filter((entry) => {
+    if (options.protocol) {
+      const tag = detectProtocolTag(entry.label)
+      if (tag !== null && tag !== options.protocol) return false
+    }
+    if (options.ipFamily) {
+      const tag = detectIpFamilyTag(entry.label)
+      if (tag !== null && tag !== options.ipFamily) return false
+    }
+    return true
+  })
+  return filtered.length > 0 ? filtered : [...entries]
+}
+
+/**
+ * 如果多个探测目标共享相同地区前缀（例如「北京电信」「北京联通」「北京移动」或「上海-电信」「上海-联通」），
+ * 抽出地区前缀作为面板副标题，并把行内名称简化为运营商短名，还原 probes.boyang.hu 的「Beijing · Carriers」+「Unicom / Telecom / Mobile」层级。
+ */
+export function resolveProbeGroupHeading(entries: readonly GlassLatencyMetric[]): {
+  subtitle: string
+  stripPrefix: string
+} {
+  if (entries.length === 0) {
+    return { subtitle: '', stripPrefix: '' }
+  }
+  const carrierSuffixes = ['联通', '电信', '移动', 'Unicom', 'Telecom', 'Mobile', 'BGP']
+  const prefixes: string[] = []
+  for (const entry of entries) {
+    const trimmed = entry.label.trim()
+    let matchedPrefix = ''
+    for (const suffix of carrierSuffixes) {
+      const idx = trimmed.toLowerCase().indexOf(suffix.toLowerCase())
+      if (idx > 0) {
+        matchedPrefix = trimmed.slice(0, idx).replace(/[\s·\-_/|]+$/g, '').trim()
+        break
+      }
+    }
+    if (matchedPrefix) prefixes.push(matchedPrefix)
+  }
+
+  if (prefixes.length >= 2 && prefixes.every((prefix) => prefix === prefixes[0])) {
+    return {
+      subtitle: `${prefixes[0]} · 三网`,
+      stripPrefix: prefixes[0] ?? '',
+    }
+  }
+
+  const tones = new Set(entries.map((entry) => classifyCarrierTone(entry.target, entry.label)))
+  const carrierCount = ['unicom', 'telecom', 'mobile'].filter((tone) => tones.has(tone as CarrierTone)).length
+  if (carrierCount >= 2) {
+    return { subtitle: '三网 · 探测', stripPrefix: '' }
+  }
+  if (entries.length === 1) {
+    return { subtitle: entries[0]?.label ?? '', stripPrefix: '' }
+  }
+  return { subtitle: '多线探测', stripPrefix: '' }
+}
+
+function cleanRowLabel(fullLabel: string, stripPrefix: string): string {
+  let text = fullLabel.trim()
+  if (stripPrefix && text.startsWith(stripPrefix)) {
+    const rest = text.slice(stripPrefix.length).replace(/^[\s·\-_/|]+/g, '').trim()
+    if (rest) text = rest
+  }
+  // 去掉已经由顶部筛选药丸表达的协议/IPv4/IPv6后缀，避免行内过长被截断
+  const cleaned = text.replace(/[\s\-_/]*(?:tcping|tcp|icmp|ipv4|ipv6|v4|v6)\b/gi, '').trim()
+  return cleaned || text
+}
+
+export function latencyToneClass(latency: number): string {
+  if (latency <= 60) return 'is-signal-1'
+  if (latency <= 100) return 'is-signal-2'
+  if (latency <= 160) return 'is-signal-3 ping-signal-pattern-2'
+  if (latency <= 200) return 'is-signal-4 ping-signal-pattern-3'
+  return 'is-signal-5 ping-signal-pattern-4'
+}
+
+export function lossToneClass(loss: number): string {
+  if (loss <= 1) return 'is-signal-1'
+  if (loss <= 3) return 'is-signal-2'
+  if (loss <= 6) return 'is-signal-3 ping-signal-pattern-2'
+  if (loss <= 9) return 'is-signal-4 ping-signal-pattern-3'
+  return 'is-signal-5 ping-signal-pattern-4'
+}
+
+function formatShortTime(timestamp: number): string {
+  const ms = normalizeTimestampMilliseconds(timestamp)
+  if (ms === null) return ''
+  const date = new Date(ms)
+  const hh = String(date.getHours()).padStart(2, '0')
+  const mm = String(date.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
+function emptyBars(prefix: string): ProbeBarSegment[] {
+  return Array.from({ length: EMPTY_PING_BAR_COUNT }, (_, index) => ({
+    key: `${prefix}-empty-${index}`,
+    className: 'is-empty',
+  }))
+}
+
+function buildTargetBars(
+  prefix: string,
+  label: string,
+  points: readonly GlassLatencySample[],
+  tone: (value: number) => string,
+  formatValue: (value: number) => string,
+): ProbeBarSegment[] {
+  if (points.length === 0) return emptyBars(prefix)
+  return points.map((point, index) => {
+    const time = formatShortTime(point.timestamp)
+    if (typeof point.value === 'number' && Number.isFinite(point.value)) {
+      const formatted = formatValue(point.value)
+      return {
+        key: `${prefix}-${point.timestamp}-${index}`,
+        className: tone(point.value),
+        title: time ? `${label} ${time} · ${formatted}` : `${label} · ${formatted}`,
+      }
+    }
+    return {
+      key: `${prefix}-${point.timestamp}-${index}`,
+      className: 'is-gap',
+      title: time ? `${label} ${time} · 无采样` : `${label} · 无采样`,
+    }
+  })
+}
+
+/**
+ * 构建节点卡片底部「延迟 / 丢包」双面板的多运营商行模型。
+ *
+ * 排序对齐 probes.boyang.hu（联通 → 电信 → 移动 → BGP → 其余节点），
+ * 每行自带独立 20 格时间桶柱带与窗口均值/最新值切换。
+ */
+export function buildNodeCardCarrierRows(options: {
+  entries: readonly GlassLatencyMetric[]
+  latencySeries: ProbeSeriesMap
+  packetLossSeries: ProbeSeriesMap
+  valueMode: ProbeValueMode
+  maxRows: number
+}): {
+  subtitle: string
+  rows: NodeCardCarrierRow[]
+} {
+  const sorted = [...options.entries].sort((a, b) => {
+    const toneA = classifyCarrierTone(a.target, a.label)
+    const toneB = classifyCarrierTone(b.target, b.label)
+    return CARRIER_PRIORITY_BY_TONE[toneA] - CARRIER_PRIORITY_BY_TONE[toneB]
+  })
+  const visible = sorted.slice(0, Math.max(1, options.maxRows))
+  const { subtitle, stripPrefix } = resolveProbeGroupHeading(visible)
+
+  const rows: NodeCardCarrierRow[] = visible.map((entry) => {
+    const tone = classifyCarrierTone(entry.target, entry.label)
+    const rowLabel = cleanRowLabel(entry.label, stripPrefix)
+    const latWindow = windowAverage(options.latencySeries, entry.target)
+    const losWindow = windowAverage(options.packetLossSeries, entry.target)
+    const useLatest = options.valueMode === 'latest'
+
+    const latencyText = useLatest || latWindow.value === null
+      ? formatLatency(entry.latency)
+      : formatLatency(latWindow.value)
+    const lossText = useLatest || losWindow.value === null
+      ? formatProbePercent(entry.packetLoss)
+      : formatProbePercent(losWindow.value)
+
+    const latencyTitle = useLatest || latWindow.samples === 0
+      ? `${entry.label} 最近一次上报：${latencyText}`
+      : `${entry.label} 平均延迟：按窗口内 ${latWindow.samples} 个真实采样计算`
+    const lossTitle = useLatest || losWindow.samples === 0
+      ? `${entry.label} 最近一次上报：${lossText}`
+      : `${entry.label} 平均丢包：按窗口内 ${losWindow.samples} 个真实采样计算`
+
+    const latPoints = probeSeriesFor(options.latencySeries, entry.target)
+    const losPoints = probeSeriesFor(options.packetLossSeries, entry.target)
+
+    return {
+      target: entry.target,
+      label: rowLabel,
+      fullLabel: entry.label,
+      tone,
+      latencyText,
+      lossText,
+      latencyTitle,
+      lossTitle,
+      latencyBars: buildTargetBars(`lat-${entry.target}`, entry.label, latPoints, latencyToneClass, formatLatency),
+      lossBars: buildTargetBars(`loss-${entry.target}`, entry.label, losPoints, lossToneClass, formatProbePercent),
+    }
+  })
+
+  return { subtitle, rows }
+}

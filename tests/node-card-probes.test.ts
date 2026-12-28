@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildNodeCardCarrierRows,
+  classifyCarrierTone,
+  detectFilterCapabilities,
+  filterProbeEntries,
+  resolveProbeGroupHeading,
+} from '@/domain/node-card-probes'
+import type { GlassLatencyMetric } from '@/types/glassmorphism'
+
+function entry(overrides: Partial<GlassLatencyMetric> & Pick<GlassLatencyMetric, 'target' | 'label'>): GlassLatencyMetric {
+  return {
+    latency: 50,
+    packetLoss: 0,
+    ...overrides,
+  }
+}
+
+describe('node-card-probes (probes.boyang.hu 风格多运营商面板)', () => {
+  it('按 联通 → 电信 → 移动 → BGP 顺序排序并分配对应色点', () => {
+    const entries: GlassLatencyMetric[] = [
+      entry({ target: 'ct', label: '电信', latency: 199, packetLoss: 0.3 }),
+      entry({ target: 'cm', label: '移动', latency: 181, packetLoss: 0 }),
+      entry({ target: 'cu', label: '联通', latency: 175, packetLoss: 0.3 }),
+      entry({ target: 'bd', label: 'BGP', latency: 160, packetLoss: 0 }),
+    ]
+
+    const result = buildNodeCardCarrierRows({
+      entries,
+      latencySeries: {},
+      packetLossSeries: {},
+      valueMode: 'avg',
+      maxRows: 4,
+    })
+
+    expect(result.rows.map((row) => [row.target, row.tone, row.label])).toEqual([
+      ['cu', 'unicom', '联通'],
+      ['ct', 'telecom', '电信'],
+      ['cm', 'mobile', '移动'],
+      ['bd', 'bgp', 'BGP'],
+    ])
+    expect(result.subtitle).toBe('三网 · 探测')
+  })
+
+  it('多个探测点共享城市前缀时自动提取副标题并精简行内运营商名称', () => {
+    const entries: GlassLatencyMetric[] = [
+      entry({ target: 'ct', label: '北京电信', latency: 199, packetLoss: 0.3 }),
+      entry({ target: 'cu', label: '北京联通', latency: 175, packetLoss: 0.3 }),
+      entry({ target: 'cm', label: '北京移动', latency: 181, packetLoss: 0 }),
+    ]
+
+    const heading = resolveProbeGroupHeading(entries)
+    expect(heading).toEqual({ subtitle: '北京 · 三网', stripPrefix: '北京' })
+
+    const result = buildNodeCardCarrierRows({
+      entries,
+      latencySeries: {},
+      packetLossSeries: {},
+      valueMode: 'latest',
+      maxRows: 3,
+    })
+
+    expect(result.subtitle).toBe('北京 · 三网')
+    expect(result.rows.map((row) => row.label)).toEqual(['联通', '电信', '移动'])
+  })
+
+  it('支持窗口均值与最新上报值切换，并原位保留空洞时间桶', () => {
+    const entries: GlassLatencyMetric[] = [
+      entry({ target: 'cu', label: '联通', latency: 120, packetLoss: 2.5 }),
+    ]
+    const latencySeries = {
+      cu: [
+        { timestamp: 1_700_000_000_000, value: 40 },
+        { timestamp: 1_700_000_360_000, value: null },
+        { timestamp: 1_700_000_720_000, value: 80 },
+      ],
+    }
+    const packetLossSeries = {
+      cu: [
+        { timestamp: 1_700_000_000_000, value: 0 },
+        { timestamp: 1_700_000_360_000, value: null },
+        { timestamp: 1_700_000_720_000, value: 1 },
+      ],
+    }
+
+    const avgView = buildNodeCardCarrierRows({
+      entries,
+      latencySeries,
+      packetLossSeries,
+      valueMode: 'avg',
+      maxRows: 3,
+    })
+    expect(avgView.rows[0]?.latencyText).toBe('60.0 ms')
+    expect(avgView.rows[0]?.lossText).toBe('0.5%')
+    expect(avgView.rows[0]?.latencyBars.map((bar) => bar.className)).toEqual([
+      'is-signal-1',
+      'is-gap',
+      'is-signal-2',
+    ])
+
+    const latestView = buildNodeCardCarrierRows({
+      entries,
+      latencySeries,
+      packetLossSeries,
+      valueMode: 'latest',
+      maxRows: 3,
+    })
+    expect(latestView.rows[0]?.latencyText).toBe('120 ms')
+    expect(latestView.rows[0]?.lossText).toBe('2.5%')
+  })
+
+  it('按标签识别 TCP/ICMP 与 IPv4/IPv6 筛选能力并正确过滤', () => {
+    const entries: GlassLatencyMetric[] = [
+      entry({ target: 'ct', label: '北京电信 TCP IPv4', latency: 150 }),
+      entry({ target: 'cu', label: '北京联通 ICMP IPv6', latency: 165 }),
+    ]
+
+    expect(detectFilterCapabilities(entries)).toEqual({
+      hasProtocolFilter: true,
+      hasIpFamilyFilter: true,
+    })
+    expect(filterProbeEntries(entries, { protocol: 'tcp' }).map((e) => e.target)).toEqual(['ct'])
+    expect(filterProbeEntries(entries, { ipFamily: 'ipv6' }).map((e) => e.target)).toEqual(['cu'])
+    expect(classifyCarrierTone('node_1', '上海联通')).toBe('unicom')
+  })
+})
