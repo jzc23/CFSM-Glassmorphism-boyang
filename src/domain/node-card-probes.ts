@@ -46,9 +46,9 @@ const CARRIER_DOT_BY_TARGET: Record<ProbeTarget, CarrierTone> = {
 }
 
 const CARRIER_PRIORITY_BY_TONE: Record<CarrierTone, number> = {
-  unicom: 0,
-  telecom: 1,
-  mobile: 2,
+  telecom: 0,
+  mobile: 1,
+  unicom: 2,
   bgp: 3,
   'other-1': 4,
   'other-2': 5,

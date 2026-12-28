@@ -17,7 +17,7 @@ function entry(overrides: Partial<GlassLatencyMetric> & Pick<GlassLatencyMetric,
 }
 
 describe('node-card-probes (probes.boyang.hu 风格多运营商面板)', () => {
-  it('按 联通 → 电信 → 移动 → BGP 顺序排序并分配对应色点', () => {
+  it('按 电信 → 移动 → 联通 → BGP 顺序排序并分配对应色点', () => {
     const entries: GlassLatencyMetric[] = [
       entry({ target: 'ct', label: '电信', latency: 199, packetLoss: 0.3 }),
       entry({ target: 'cm', label: '移动', latency: 181, packetLoss: 0 }),
@@ -34,9 +34,9 @@ describe('node-card-probes (probes.boyang.hu 风格多运营商面板)', () => {
     })
 
     expect(result.rows.map((row) => [row.target, row.tone, row.label])).toEqual([
-      ['cu', 'unicom', '联通'],
       ['ct', 'telecom', '电信'],
       ['cm', 'mobile', '移动'],
+      ['cu', 'unicom', '联通'],
       ['bd', 'bgp', 'BGP'],
     ])
     expect(result.subtitle).toBe('三网 · 探测')
@@ -61,7 +61,7 @@ describe('node-card-probes (probes.boyang.hu 风格多运营商面板)', () => {
     })
 
     expect(result.subtitle).toBe('北京 · 三网')
-    expect(result.rows.map((row) => row.label)).toEqual(['联通', '电信', '移动'])
+    expect(result.rows.map((row) => row.label)).toEqual(['电信', '移动', '联通'])
   })
 
   it('支持窗口均值与最新上报值切换，并原位保留空洞时间桶', () => {
