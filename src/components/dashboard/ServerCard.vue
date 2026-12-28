@@ -190,7 +190,7 @@ const carrierProbeView = computed(() => buildNodeCardCarrierRows({
   maxRows: isMini.value ? 2 : 4,
 }))
 
-const hasProbes = computed(() => carrierProbeView.value.rows.length > 0)
+const hasProbes = computed(() => props.server.latency.length > 0)
 const showProbeControlBar = computed(() => (
   !isMini.value && (hasProbes.value || props.server.connectivity.ipv4 !== null || props.server.connectivity.ipv6 !== null)
 ))

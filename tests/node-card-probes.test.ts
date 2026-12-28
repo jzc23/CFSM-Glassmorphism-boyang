@@ -122,5 +122,13 @@ describe('node-card-probes (probes.boyang.hu 风格多运营商面板)', () => {
     expect(filterProbeEntries(entries, { protocol: 'tcp' }).map((e) => e.target)).toEqual(['ct'])
     expect(filterProbeEntries(entries, { ipFamily: 'ipv6' }).map((e) => e.target)).toEqual(['cu'])
     expect(classifyCarrierTone('node_1', '上海联通')).toBe('unicom')
+
+    const untagged: GlassLatencyMetric[] = [
+      entry({ target: 'cu', label: '北京联通', latency: 175 }),
+      entry({ target: 'ct', label: '北京电信', latency: 199 }),
+    ]
+    expect(filterProbeEntries(untagged, { protocol: 'tcp', ipFamily: 'ipv4' })).toHaveLength(2)
+    expect(filterProbeEntries(untagged, { protocol: 'icmp', ipFamily: 'ipv4' })).toEqual([])
+    expect(filterProbeEntries(untagged, { protocol: 'tcp', ipFamily: 'ipv6' })).toEqual([])
   })
 })

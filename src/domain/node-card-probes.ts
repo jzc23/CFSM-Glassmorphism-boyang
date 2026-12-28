@@ -105,18 +105,17 @@ export function filterProbeEntries(
     ipFamily?: ProbeIpFamilyFilter | null
   },
 ): GlassLatencyMetric[] {
-  const filtered = entries.filter((entry) => {
+  return entries.filter((entry) => {
     if (options.protocol) {
-      const tag = detectProtocolTag(entry.label)
-      if (tag !== null && tag !== options.protocol) return false
+      const tag = detectProtocolTag(entry.label) ?? 'tcp'
+      if (tag !== options.protocol) return false
     }
     if (options.ipFamily) {
-      const tag = detectIpFamilyTag(entry.label)
-      if (tag !== null && tag !== options.ipFamily) return false
+      const tag = detectIpFamilyTag(entry.label) ?? 'ipv4'
+      if (tag !== options.ipFamily) return false
     }
     return true
   })
-  return filtered.length > 0 ? filtered : [...entries]
 }
 
 /**
