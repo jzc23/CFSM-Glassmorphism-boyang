@@ -67,8 +67,8 @@ export function classifyCarrierTone(target: ProbeTarget, label: string): Carrier
 
 export function detectProtocolTag(label: string): ProbeProtocolFilter | null {
   const lower = label.toLowerCase()
-  const hasTcp = /\btcp\b|tcping/i.test(lower)
-  const hasIcmp = /\bicmp\b|\bping\b/i.test(lower)
+  const hasTcp = /(?:^|[^a-z])tcp(?:ing|v?[46])?(?=$|[^a-z])/i.test(lower)
+  const hasIcmp = /(?:^|[^a-z])(?:icmp|ping)(?:v?[46])?(?=$|[^a-z])/i.test(lower)
   if (hasTcp && !hasIcmp) return 'tcp'
   if (hasIcmp && !hasTcp) return 'icmp'
   return null
@@ -76,10 +76,10 @@ export function detectProtocolTag(label: string): ProbeProtocolFilter | null {
 
 export function detectIpFamilyTag(label: string): ProbeIpFamilyFilter | null {
   const lower = label.toLowerCase()
-  const hasV4 = /\bipv4\b|\bv4\b/i.test(lower)
-  const hasV6 = /\bipv6\b|\bv6\b/i.test(lower)
-  if (hasV4 && !hasV6) return 'ipv4'
+  const hasV6 = /(?:ipv6|(?<![a-z])v6(?![0-9])|(?:tcp|icmp|ping)v?6(?![0-9])|[\s\-_/]6$)/i.test(lower)
+  const hasV4 = /(?:ipv4|(?<![a-z])v4(?![0-9])|(?:tcp|icmp|ping)v?4(?![0-9])|[\s\-_/]4$)/i.test(lower)
   if (hasV6 && !hasV4) return 'ipv6'
+  if (hasV4 && !hasV6) return 'ipv4'
   return null
 }
 
@@ -169,7 +169,11 @@ function cleanRowLabel(fullLabel: string, stripPrefix: string): string {
     if (rest) text = rest
   }
   // 去掉已经由顶部筛选药丸表达的协议/IPv4/IPv6后缀，避免行内过长被截断
-  const cleaned = text.replace(/[\s\-_/]*(?:tcping|tcp|icmp|ipv4|ipv6|v4|v6)\b/gi, '').trim()
+  const cleaned = text
+    .replace(/[\s\-_/()]*(?:tcping|tcp|icmp|ping)(?:v?[46])?(?=$|[^a-z])/gi, '')
+    .replace(/[\s\-_/()]*(?:ipv[46]|v[46])(?=$|[^0-9])/gi, '')
+    .replace(/[\s\-_/()]+$/g, '')
+    .trim()
   return cleaned || text
 }
 
@@ -264,39 +268,49 @@ export function buildNodeCardCarrierRows(options: {
   subtitle: string
   rows: NodeCardCarrierRow[]
 } {
-  const isEmptySelection = options.entries.length === 0
-  let sourceEntries = isEmptySelection
-    ? (options.placeholderEntries && options.placeholderEntries.length > 0
-      ? options.placeholderEntries
-      : DEFAULT_PLACEHOLDER_ENTRIES)
-    : options.entries
-
-  if (isEmptySelection) {
-    const seenTones = new Set<string>()
-    sourceEntries = sourceEntries.filter((entry) => {
-      const tone = classifyCarrierTone(entry.target, entry.label)
-      const dedupeKey = tone.startsWith('other-')
-        ? cleanRowLabel(entry.label, '')
-        : tone
-      if (seenTones.has(dedupeKey)) return false
-      seenTones.add(dedupeKey)
-      return true
-    })
+  const dedupeKeyFor = (entry: GlassLatencyMetric): string => {
+    const tone = classifyCarrierTone(entry.target, entry.label)
+    return tone.startsWith('other-') ? cleanRowLabel(entry.label, '') : tone
   }
 
-  const sorted = [...sourceEntries].sort((a, b) => {
-    const toneA = classifyCarrierTone(a.target, a.label)
-    const toneB = classifyCarrierTone(b.target, b.label)
+  const dedupeEntries = (list: readonly GlassLatencyMetric[]): GlassLatencyMetric[] => {
+    const seen = new Set<string>()
+    const out: GlassLatencyMetric[] = []
+    for (const entry of list) {
+      const key = dedupeKeyFor(entry)
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(entry)
+    }
+    return out
+  }
+
+  const matchedEntries = dedupeEntries(options.entries)
+  const matchedKeys = new Set(matchedEntries.map(dedupeKeyFor))
+  const placeholderBase = options.placeholderEntries && options.placeholderEntries.length > 0
+    ? dedupeEntries(options.placeholderEntries)
+    : (matchedEntries.length === 0 ? [...DEFAULT_PLACEHOLDER_ENTRIES] : [])
+
+  const combined: Array<{ entry: GlassLatencyMetric, isPlaceholder: boolean }> = [
+    ...matchedEntries.map((entry) => ({ entry, isPlaceholder: false })),
+    ...placeholderBase
+      .filter((entry) => !matchedKeys.has(dedupeKeyFor(entry)))
+      .map((entry) => ({ entry, isPlaceholder: true })),
+  ]
+
+  const sorted = combined.sort((a, b) => {
+    const toneA = classifyCarrierTone(a.entry.target, a.entry.label)
+    const toneB = classifyCarrierTone(b.entry.target, b.entry.label)
     return CARRIER_PRIORITY_BY_TONE[toneA] - CARRIER_PRIORITY_BY_TONE[toneB]
   })
   const visible = sorted.slice(0, Math.max(1, options.maxRows))
-  const { subtitle, stripPrefix } = resolveProbeGroupHeading(visible)
+  const { subtitle, stripPrefix } = resolveProbeGroupHeading(visible.map((item) => item.entry))
 
-  const rows: NodeCardCarrierRow[] = visible.map((entry) => {
+  const rows: NodeCardCarrierRow[] = visible.map(({ entry, isPlaceholder }) => {
     const tone = classifyCarrierTone(entry.target, entry.label)
     const rowLabel = cleanRowLabel(entry.label, stripPrefix)
 
-    if (isEmptySelection) {
+    if (isPlaceholder) {
       return {
         target: entry.target,
         label: rowLabel,

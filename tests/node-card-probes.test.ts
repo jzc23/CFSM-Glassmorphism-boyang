@@ -172,4 +172,41 @@ describe('node-card-probes (probes.boyang.hu 风格多运营商面板)', () => {
       ['电信', '163', true],
     ])
   })
+
+  it('严格隔离四组数据（TCP v4 / ICMP v4 / TCP v6 / ICMP v6），兼容粘连与下划线命名', () => {
+    const allTargets: GlassLatencyMetric[] = [
+      entry({ target: 'ct', label: '电信TCPv4', latency: 35, packetLoss: 0 }),
+      entry({ target: 'cm', label: '移动TCPv4', latency: 45, packetLoss: 0 }),
+      entry({ target: 'cu', label: '联通TCPv4', latency: 40, packetLoss: 0 }),
+      entry({ target: 'node_1', label: '电信_ICMP_v4', latency: 32, packetLoss: 0.5 }),
+      entry({ target: 'node_2', label: '移动ICMPv4', latency: 42, packetLoss: 0 }),
+      entry({ target: 'node_3', label: '电信TCPv6', latency: 55, packetLoss: 0 }),
+      entry({ target: 'node_4', label: '移动_icmp_v6', latency: 65, packetLoss: 1.0 }),
+    ]
+
+    const tcpV4 = filterProbeEntries(allTargets, { protocol: 'tcp', ipFamily: 'ipv4' })
+    const icmpV4 = filterProbeEntries(allTargets, { protocol: 'icmp', ipFamily: 'ipv4' })
+    const tcpV6 = filterProbeEntries(allTargets, { protocol: 'tcp', ipFamily: 'ipv6' })
+    const icmpV6 = filterProbeEntries(allTargets, { protocol: 'icmp', ipFamily: 'ipv6' })
+
+    expect(tcpV4.map((e) => e.label)).toEqual(['电信TCPv4', '移动TCPv4', '联通TCPv4'])
+    expect(icmpV4.map((e) => e.label)).toEqual(['电信_ICMP_v4', '移动ICMPv4'])
+    expect(tcpV6.map((e) => e.label)).toEqual(['电信TCPv6'])
+    expect(icmpV6.map((e) => e.label)).toEqual(['移动_icmp_v6'])
+
+    // TCP v6 只有电信有数据，移动与联通自动补空色块占位，不出现重复行
+    const tcpV6View = buildNodeCardCarrierRows({
+      entries: tcpV6,
+      placeholderEntries: allTargets,
+      latencySeries: {},
+      packetLossSeries: {},
+      valueMode: 'avg',
+      maxRows: 4,
+    })
+    expect(tcpV6View.rows.map((r) => [r.label, r.latencyText, r.lossText])).toEqual([
+      ['电信', '55.0 ms', '0.0%'],
+      ['移动', '- ms', '-%'],
+      ['联通', '- ms', '-%'],
+    ])
+  })
 })
