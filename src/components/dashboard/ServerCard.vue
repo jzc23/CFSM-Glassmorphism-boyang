@@ -7,11 +7,9 @@ import AppProgressThin from '@/components/ui/AppProgressThin.vue'
 import { resolveRegionCoordinates } from '@/domain/advanced-tools'
 import {
   buildNodeCardCarrierRows,
-  detectFilterCapabilities,
   filterProbeEntries,
   type ProbeIpFamilyFilter,
   type ProbeProtocolFilter,
-  type ProbeValueMode,
 } from '@/domain/node-card-probes'
 import {
   daysUntilExpiry,
@@ -178,31 +176,23 @@ const chips = computed(() => {
 
 const selectedProtocol = ref<ProbeProtocolFilter>('tcp')
 const selectedIpFamily = ref<ProbeIpFamilyFilter>('ipv4')
-const selectedValueMode = ref<ProbeValueMode>('avg')
-
-const filterCaps = computed(() => detectFilterCapabilities(props.server.latency))
 
 const filteredLatencyEntries = computed(() => filterProbeEntries(props.server.latency, {
-  protocol: filterCaps.value.hasProtocolFilter ? selectedProtocol.value : null,
-  ipFamily: filterCaps.value.hasIpFamilyFilter ? selectedIpFamily.value : null,
+  protocol: selectedProtocol.value,
+  ipFamily: selectedIpFamily.value,
 }))
 
 const carrierProbeView = computed(() => buildNodeCardCarrierRows({
   entries: filteredLatencyEntries.value,
   latencySeries: props.server.history.latencySeries,
   packetLossSeries: props.server.history.packetLossSeries,
-  valueMode: selectedValueMode.value,
+  valueMode: 'avg',
   maxRows: isMini.value ? 2 : 4,
 }))
 
 const hasProbes = computed(() => carrierProbeView.value.rows.length > 0)
-const showConnectivityPills = computed(() => (
-  filterCaps.value.hasIpFamilyFilter
-  || props.server.connectivity.ipv4 !== null
-  || props.server.connectivity.ipv6 !== null
-))
 const showProbeControlBar = computed(() => (
-  !isMini.value && (hasProbes.value || showConnectivityPills.value)
+  !isMini.value && (hasProbes.value || props.server.connectivity.ipv4 !== null || props.server.connectivity.ipv6 !== null)
 ))
 
 function handleKeydown(event: KeyboardEvent): void {
@@ -468,7 +458,6 @@ function hideMissingImage(event: Event): void {
         @keydown.stop
       >
         <div
-          v-if="hasProbes && filterCaps.hasProtocolFilter"
           class="node-pill-group"
           role="group"
           aria-label="探测协议"
@@ -492,46 +481,18 @@ function hideMissingImage(event: Event): void {
             ICMP
           </button>
         </div>
-        <div
-          v-else-if="hasProbes"
-          class="node-pill-group"
-          role="group"
-          aria-label="探测统计口径"
-        >
-          <button
-            type="button"
-            class="node-pill-btn"
-            :class="{ 'is-active-sky': selectedValueMode === 'avg' }"
-            :aria-pressed="selectedValueMode === 'avg'"
-            title="显示最近 2 小时窗口均值"
-            @click="selectedValueMode = 'avg'"
-          >
-            均值
-          </button>
-          <button
-            type="button"
-            class="node-pill-btn"
-            :class="{ 'is-active-sky': selectedValueMode === 'latest' }"
-            :aria-pressed="selectedValueMode === 'latest'"
-            title="显示最近一次上报值"
-            @click="selectedValueMode = 'latest'"
-          >
-            最新
-          </button>
-        </div>
-        <span v-else />
 
         <div
-          v-if="showConnectivityPills && filterCaps.hasIpFamilyFilter"
           class="node-pill-group"
           role="group"
-          aria-label="IP 协议栈筛选"
+          aria-label="IP 协议栈"
         >
           <button
             type="button"
             class="node-pill-btn"
             :class="{ 'is-active-emerald': selectedIpFamily === 'ipv4' }"
             :aria-pressed="selectedIpFamily === 'ipv4'"
+            :title="server.connectivity.ipv4 === '0' ? '节点未启用 IPv4' : 'IPv4'"
             @click="selectedIpFamily = 'ipv4'"
           >
             IPv4
@@ -541,30 +502,11 @@ function hideMissingImage(event: Event): void {
             class="node-pill-btn"
             :class="{ 'is-active-emerald': selectedIpFamily === 'ipv6' }"
             :aria-pressed="selectedIpFamily === 'ipv6'"
+            :title="server.connectivity.ipv6 === '0' ? '节点未启用 IPv6' : 'IPv6'"
             @click="selectedIpFamily = 'ipv6'"
           >
             IPv6
           </button>
-        </div>
-        <div
-          v-else-if="showConnectivityPills"
-          class="node-pill-group"
-          aria-label="IP 连通性"
-        >
-          <span
-            class="node-pill-btn node-pill-btn--static"
-            :class="{ 'is-active-emerald': server.connectivity.ipv4 === '1' }"
-            :title="server.connectivity.ipv4 === '1' ? '支持 IPv4' : '无 IPv4'"
-          >
-            IPv4
-          </span>
-          <span
-            class="node-pill-btn node-pill-btn--static"
-            :class="{ 'is-active-emerald': server.connectivity.ipv6 === '1' }"
-            :title="server.connectivity.ipv6 === '1' ? '支持 IPv6' : '无 IPv6'"
-          >
-            IPv6
-          </span>
         </div>
       </div>
 
