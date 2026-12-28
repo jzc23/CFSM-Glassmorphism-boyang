@@ -1,5 +1,5 @@
-import type { ProbeTarget } from '@/types/cfsm'
-import type { GlassLatencyMetric, GlassLatencySample } from '@/types/glassmorphism'
+import type { CfsmExtendedProbeTarget, ProbeTarget, ProbeValue } from '@/types/cfsm'
+import type { GlassHistorySummary, GlassLatencyMetric, GlassLatencySample } from '@/types/glassmorphism'
 import { probeSeriesFor, windowAverage, type ProbeSeriesMap } from '@/domain/probe-window'
 import { formatLatency, formatProbePercent, normalizeTimestampMilliseconds } from '@/utils/format'
 
@@ -8,6 +8,15 @@ export type ProbeProtocolFilter = 'tcp' | 'icmp'
 export type ProbeIpFamilyFilter = 'ipv4' | 'ipv6'
 export type ProbeValueMode = 'avg' | 'latest'
 
+export interface NodeCardProbeEntry {
+  target: string
+  label: string
+  latency: ProbeValue
+  packetLoss: ProbeValue
+}
+
+export type FlexibleProbeSeriesMap = Partial<Record<string, GlassLatencySample[]>>
+
 export interface ProbeBarSegment {
   key: string
   className: string
@@ -15,7 +24,7 @@ export interface ProbeBarSegment {
 }
 
 export interface NodeCardCarrierRow {
-  target: ProbeTarget
+  target: string
   label: string
   fullLabel: string
   tone: CarrierTone
@@ -34,7 +43,7 @@ export interface ProbeFilterCapabilities {
 
 const EMPTY_PING_BAR_COUNT = 20
 
-const CARRIER_DOT_BY_TARGET: Record<ProbeTarget, CarrierTone> = {
+const CARRIER_DOT_BY_TARGET: Record<string, CarrierTone> = {
   cu: 'unicom',
   ct: 'telecom',
   cm: 'mobile',
@@ -56,13 +65,13 @@ const CARRIER_PRIORITY_BY_TONE: Record<CarrierTone, number> = {
   'other-4': 7,
 }
 
-export function classifyCarrierTone(target: ProbeTarget, label: string): CarrierTone {
+export function classifyCarrierTone(target: string, label: string): CarrierTone {
   const lower = label.toLowerCase()
   if (lower.includes('联通') || lower.includes('unicom') || lower.includes('-cu')) return 'unicom'
   if (lower.includes('电信') || lower.includes('telecom') || lower.includes('-ct')) return 'telecom'
   if (lower.includes('移动') || lower.includes('mobile') || lower.includes('-cm')) return 'mobile'
   if (lower.includes('bgp') || lower.includes('教育') || lower.includes('cernet')) return 'bgp'
-  return CARRIER_DOT_BY_TARGET[target]
+  return CARRIER_DOT_BY_TARGET[target] ?? 'other-1'
 }
 
 export function detectProtocolTag(label: string): ProbeProtocolFilter | null {
@@ -83,7 +92,7 @@ export function detectIpFamilyTag(label: string): ProbeIpFamilyFilter | null {
   return null
 }
 
-export function detectFilterCapabilities(entries: readonly GlassLatencyMetric[]): ProbeFilterCapabilities {
+export function detectFilterCapabilities(entries: readonly NodeCardProbeEntry[]): ProbeFilterCapabilities {
   const protocols = new Set<ProbeProtocolFilter>()
   const families = new Set<ProbeIpFamilyFilter>()
   for (const entry of entries) {
@@ -98,13 +107,13 @@ export function detectFilterCapabilities(entries: readonly GlassLatencyMetric[])
   }
 }
 
-export function filterProbeEntries(
-  entries: readonly GlassLatencyMetric[],
+export function filterProbeEntries<T extends NodeCardProbeEntry>(
+  entries: readonly T[],
   options: {
     protocol?: ProbeProtocolFilter | null
     ipFamily?: ProbeIpFamilyFilter | null
   },
-): GlassLatencyMetric[] {
+): T[] {
   return entries.filter((entry) => {
     if (options.protocol) {
       const tag = detectProtocolTag(entry.label) ?? 'tcp'
@@ -119,10 +128,54 @@ export function filterProbeEntries(
 }
 
 /**
+ * 优先读取 lite-plus-next 透传的完整 `latency_targets`（不限 8 槽位，支持四组三网共 12+ 个目标及完整 20 格历史），
+ * 老版本后端或标准 CFSM 自动回落到 8 槽位 `server.latency` + `server.history`。
+ */
+export function resolveServerProbeInputs(server: {
+  latency: readonly GlassLatencyMetric[]
+  extendedProbes?: readonly CfsmExtendedProbeTarget[]
+  history: GlassHistorySummary
+}): {
+  entries: NodeCardProbeEntry[]
+  latencySeries: FlexibleProbeSeriesMap
+  packetLossSeries: FlexibleProbeSeriesMap
+} {
+  if (server.extendedProbes && server.extendedProbes.length > 0) {
+    const entries: NodeCardProbeEntry[] = []
+    const latencySeries: FlexibleProbeSeriesMap = {}
+    const packetLossSeries: FlexibleProbeSeriesMap = {}
+    for (const target of server.extendedProbes) {
+      entries.push({
+        target: target.id,
+        label: target.label,
+        latency: target.latency,
+        packetLoss: target.packetLoss,
+      })
+      if (target.history.length > 0) {
+        latencySeries[target.id] = target.history.map((pt) => ({
+          timestamp: pt.timestamp,
+          value: pt.latency,
+        }))
+        packetLossSeries[target.id] = target.history.map((pt) => ({
+          timestamp: pt.timestamp,
+          value: pt.packetLoss,
+        }))
+      }
+    }
+    return { entries, latencySeries, packetLossSeries }
+  }
+  return {
+    entries: [...server.latency],
+    latencySeries: server.history.latencySeries,
+    packetLossSeries: server.history.packetLossSeries,
+  }
+}
+
+/**
  * 如果多个探测目标共享相同地区前缀（例如「北京电信」「北京联通」「北京移动」或「上海-电信」「上海-联通」），
  * 抽出地区前缀作为面板副标题，并把行内名称简化为运营商短名，还原 probes.boyang.hu 的「Beijing · Carriers」+「Unicom / Telecom / Mobile」层级。
  */
-export function resolveProbeGroupHeading(entries: readonly GlassLatencyMetric[]): {
+export function resolveProbeGroupHeading(entries: readonly NodeCardProbeEntry[]): {
   subtitle: string
   stripPrefix: string
 } {
@@ -258,24 +311,24 @@ function formatCardLoss(value: GlassLatencyMetric['packetLoss']): string {
  * 当当前筛选（如 ICMP / IPv6）下没有匹配数据时，保留运营商骨架并以 20 格空色块及 `- ms` / `-%` 占位。
  */
 export function buildNodeCardCarrierRows(options: {
-  entries: readonly GlassLatencyMetric[]
-  placeholderEntries?: readonly GlassLatencyMetric[]
-  latencySeries: ProbeSeriesMap
-  packetLossSeries: ProbeSeriesMap
+  entries: readonly NodeCardProbeEntry[]
+  placeholderEntries?: readonly NodeCardProbeEntry[]
+  latencySeries: FlexibleProbeSeriesMap
+  packetLossSeries: FlexibleProbeSeriesMap
   valueMode: ProbeValueMode
   maxRows: number
 }): {
   subtitle: string
   rows: NodeCardCarrierRow[]
 } {
-  const dedupeKeyFor = (entry: GlassLatencyMetric): string => {
+  const dedupeKeyFor = (entry: NodeCardProbeEntry): string => {
     const tone = classifyCarrierTone(entry.target, entry.label)
     return tone.startsWith('other-') ? cleanRowLabel(entry.label, '') : tone
   }
 
-  const dedupeEntries = (list: readonly GlassLatencyMetric[]): GlassLatencyMetric[] => {
+  const dedupeEntries = (list: readonly NodeCardProbeEntry[]): NodeCardProbeEntry[] => {
     const seen = new Set<string>()
-    const out: GlassLatencyMetric[] = []
+    const out: NodeCardProbeEntry[] = []
     for (const entry of list) {
       const key = dedupeKeyFor(entry)
       if (seen.has(key)) continue
@@ -291,7 +344,7 @@ export function buildNodeCardCarrierRows(options: {
     ? dedupeEntries(options.placeholderEntries)
     : (matchedEntries.length === 0 ? [...DEFAULT_PLACEHOLDER_ENTRIES] : [])
 
-  const combined: Array<{ entry: GlassLatencyMetric, isPlaceholder: boolean }> = [
+  const combined: Array<{ entry: NodeCardProbeEntry, isPlaceholder: boolean }> = [
     ...matchedEntries.map((entry) => ({ entry, isPlaceholder: false })),
     ...placeholderBase
       .filter((entry) => !matchedKeys.has(dedupeKeyFor(entry)))
@@ -325,8 +378,9 @@ export function buildNodeCardCarrierRows(options: {
       }
     }
 
-    const latWindow = windowAverage(options.latencySeries, entry.target)
-    const losWindow = windowAverage(options.packetLossSeries, entry.target)
+    const targetKey = entry.target as ProbeTarget
+    const latWindow = windowAverage(options.latencySeries as ProbeSeriesMap, targetKey)
+    const losWindow = windowAverage(options.packetLossSeries as ProbeSeriesMap, targetKey)
     const useLatest = options.valueMode === 'latest'
 
     const latencyText = useLatest || latWindow.value === null
@@ -343,8 +397,8 @@ export function buildNodeCardCarrierRows(options: {
       ? `${entry.label} 最近一次上报：${lossText}`
       : `${entry.label} 平均丢包：按窗口内 ${losWindow.samples} 个真实采样计算`
 
-    const latPoints = probeSeriesFor(options.latencySeries, entry.target)
-    const losPoints = probeSeriesFor(options.packetLossSeries, entry.target)
+    const latPoints = probeSeriesFor(options.latencySeries as ProbeSeriesMap, targetKey)
+    const losPoints = probeSeriesFor(options.packetLossSeries as ProbeSeriesMap, targetKey)
 
     return {
       target: entry.target,

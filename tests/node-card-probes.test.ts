@@ -6,6 +6,7 @@ import {
   detectFilterCapabilities,
   filterProbeEntries,
   resolveProbeGroupHeading,
+  resolveServerProbeInputs,
 } from '@/domain/node-card-probes'
 import type { GlassLatencyMetric } from '@/types/glassmorphism'
 
@@ -207,6 +208,48 @@ describe('node-card-probes (probes.boyang.hu 风格多运营商面板)', () => {
       ['电信', '55.0 ms', '0.0%'],
       ['移动', '- ms', '-%'],
       ['联通', '- ms', '-%'],
+    ])
+  })
+
+  it('支持 lite-plus-next 完整 12 目标（四组三网）与各自历史柱状图，不受 8 槽位限制', () => {
+    const groups = [
+      { suffix: 'TCP v4', base: 30 },
+      { suffix: 'ICMP v4', base: 40 },
+      { suffix: 'TCP v6', base: 50 },
+      { suffix: 'ICMP v6', base: 60 },
+    ]
+    const carriers = ['电信', '移动', '联通']
+    const extendedProbes = groups.flatMap((g, gi) => carriers.map((c, ci) => ({
+      id: `t-${gi}-${ci}`,
+      label: `${c} ${g.suffix}`,
+      latency: g.base + ci * 5,
+      packetLoss: 0,
+      history: [
+        { timestamp: 1_700_000_000_000, latency: g.base + ci * 5, packetLoss: 0 },
+        { timestamp: 1_700_000_360_000, latency: g.base + ci * 5 + 2, packetLoss: 0 },
+      ],
+    })))
+
+    const inputs = resolveServerProbeInputs({
+      latency: [],
+      extendedProbes,
+      history: { latencySeries: {}, packetLossSeries: {} },
+    })
+    expect(inputs.entries).toHaveLength(12)
+
+    const icmpV6 = filterProbeEntries(inputs.entries, { protocol: 'icmp', ipFamily: 'ipv6' })
+    const icmpV6View = buildNodeCardCarrierRows({
+      entries: icmpV6,
+      placeholderEntries: inputs.entries,
+      latencySeries: inputs.latencySeries,
+      packetLossSeries: inputs.packetLossSeries,
+      valueMode: 'avg',
+      maxRows: 4,
+    })
+    expect(icmpV6View.rows.map((r) => [r.label, r.latencyText, r.latencyBars.length])).toEqual([
+      ['电信', '61.0 ms', 2],
+      ['移动', '66.0 ms', 2],
+      ['联通', '71.0 ms', 2],
     ])
   })
 })

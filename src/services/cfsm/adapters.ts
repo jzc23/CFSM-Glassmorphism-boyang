@@ -334,8 +334,46 @@ export function normalizeServer(
     timestamp: numberValue(input.timestamp),
     latestReportUpdates: latestReportUpdates(input.latestReportUpdates),
     returnRoutes: returnRoutesValue(input.return_routes),
+    extendedProbes: extendedProbesValue(input.latency_targets),
     systemConfig: systemConfig(input.sysConfig),
   }
+}
+
+function extendedProbesValue(value: unknown): import('@/types/cfsm').CfsmExtendedProbeTarget[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out: import('@/types/cfsm').CfsmExtendedProbeTarget[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const label = typeof rec.name === 'string' ? rec.name.trim() : ''
+    const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : label
+    if (!label && !id) continue
+    const rawHistory = Array.isArray(rec.history) ? rec.history : []
+    const history: import('@/types/cfsm').CfsmExtendedProbePoint[] = []
+    for (const pt of rawHistory) {
+      if (!pt || typeof pt !== 'object') continue
+      const pRec = pt as Record<string, unknown>
+      const ts = numberValue(pRec.ts)
+      if (ts === null) continue
+      const rtt = numberValue(pRec.rtt)
+      const loss = numberValue(pRec.loss)
+      history.push({
+        timestamp: ts,
+        latency: rtt !== null && rtt >= 0 ? rtt : null,
+        packetLoss: loss !== null && loss >= 0 ? Math.min(loss, 100) : null,
+      })
+    }
+    const rttMs = numberValue(rec.rtt_ms)
+    const lossPct = numberValue(rec.loss_pct)
+    out.push({
+      id: id || label,
+      label: label || id,
+      latency: rttMs !== null && rttMs >= 0 ? rttMs : null,
+      packetLoss: lossPct !== null && lossPct >= 0 ? Math.min(lossPct, 100) : null,
+      history,
+    })
+  }
+  return out.length > 0 ? out : undefined
 }
 
 function returnRoutesValue(value: unknown): import('@/types/cfsm').CfsmReturnRoute[] | undefined {

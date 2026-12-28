@@ -80,6 +80,7 @@ export interface GlassServer {
   tcpConnections: number | null
   udpConnections: number | null
   latency: GlassLatencyMetric[]
+  extendedProbes?: import('@/types/cfsm').CfsmExtendedProbeTarget[]
   returnRoutes?: import('@/types/cfsm').CfsmReturnRoute[]
   history: GlassHistorySummary
   gpus: GlassGpuMetric[]

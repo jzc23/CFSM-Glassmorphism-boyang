@@ -132,6 +132,7 @@ export interface CfsmServer {
   timestamp: NullableNumber
   latestReportUpdates: LatestReportUpdate[]
   returnRoutes?: CfsmReturnRoute[]
+  extendedProbes?: CfsmExtendedProbeTarget[]
   systemConfig?: ServerSystemConfig
 }
 
@@ -139,6 +140,20 @@ export interface CfsmReturnRoute {
   isp: string
   route: string
   ok: boolean
+}
+
+export interface CfsmExtendedProbePoint {
+  timestamp: number
+  latency: number | null
+  packetLoss: number | null
+}
+
+export interface CfsmExtendedProbeTarget {
+  id: string
+  label: string
+  latency: number | null
+  packetLoss: number | null
+  history: CfsmExtendedProbePoint[]
 }
 
 export interface SiteConfig {

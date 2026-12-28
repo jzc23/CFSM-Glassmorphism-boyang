@@ -9,6 +9,7 @@ import {
   buildNodeCardCarrierRows,
   buildNodeCardReturnRoutes,
   filterProbeEntries,
+  resolveServerProbeInputs,
   type ProbeIpFamilyFilter,
   type ProbeProtocolFilter,
 } from '@/domain/node-card-probes'
@@ -178,16 +179,18 @@ const chips = computed(() => {
 const selectedProtocol = ref<ProbeProtocolFilter>('tcp')
 const selectedIpFamily = ref<ProbeIpFamilyFilter>('ipv4')
 
-const filteredLatencyEntries = computed(() => filterProbeEntries(props.server.latency, {
+const probeInputs = computed(() => resolveServerProbeInputs(props.server))
+
+const filteredLatencyEntries = computed(() => filterProbeEntries(probeInputs.value.entries, {
   protocol: selectedProtocol.value,
   ipFamily: selectedIpFamily.value,
 }))
 
 const carrierProbeView = computed(() => buildNodeCardCarrierRows({
   entries: filteredLatencyEntries.value,
-  placeholderEntries: props.server.latency,
-  latencySeries: props.server.history.latencySeries,
-  packetLossSeries: props.server.history.packetLossSeries,
+  placeholderEntries: probeInputs.value.entries,
+  latencySeries: probeInputs.value.latencySeries,
+  packetLossSeries: probeInputs.value.packetLossSeries,
   valueMode: 'avg',
   maxRows: isMini.value ? 2 : 4,
 }))
@@ -197,7 +200,7 @@ const liveRoutes = computed(() => buildNodeCardReturnRoutes(
   selectedIpFamily.value,
 ))
 
-const hasProbes = computed(() => props.server.latency.length > 0)
+const hasProbes = computed(() => probeInputs.value.entries.length > 0)
 const showProbeControlBar = computed(() => (
   !isMini.value && (
     hasProbes.value

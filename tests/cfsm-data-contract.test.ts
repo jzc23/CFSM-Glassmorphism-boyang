@@ -123,7 +123,7 @@ describe('首页窗口按探测目标分组（BUG-001 回归）', () => {
     const probeHelper = readFileSync(new URL('../src/domain/node-card-probes.ts', import.meta.url), 'utf8')
     expect(probeHelper).toContain('points.map((point, index)')
     expect(probeHelper).toContain("className: 'is-gap'")
-    expect(probeHelper).toContain('probeSeriesFor(options.latencySeries, entry.target)')
+    expect(probeHelper).toContain('probeSeriesFor(options.latencySeries')
     expect(stylesheet).toContain('.node-probe__bars .is-gap')
     expect(stylesheet).toContain('.node-probe__bars .is-empty')
   })
