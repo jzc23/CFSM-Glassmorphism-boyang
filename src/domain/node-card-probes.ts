@@ -265,11 +265,24 @@ export function buildNodeCardCarrierRows(options: {
   rows: NodeCardCarrierRow[]
 } {
   const isEmptySelection = options.entries.length === 0
-  const sourceEntries = isEmptySelection
+  let sourceEntries = isEmptySelection
     ? (options.placeholderEntries && options.placeholderEntries.length > 0
       ? options.placeholderEntries
       : DEFAULT_PLACEHOLDER_ENTRIES)
     : options.entries
+
+  if (isEmptySelection) {
+    const seenTones = new Set<string>()
+    sourceEntries = sourceEntries.filter((entry) => {
+      const tone = classifyCarrierTone(entry.target, entry.label)
+      const dedupeKey = tone.startsWith('other-')
+        ? cleanRowLabel(entry.label, '')
+        : tone
+      if (seenTones.has(dedupeKey)) return false
+      seenTones.add(dedupeKey)
+      return true
+    })
+  }
 
   const sorted = [...sourceEntries].sort((a, b) => {
     const toneA = classifyCarrierTone(a.target, a.label)
@@ -334,4 +347,48 @@ export function buildNodeCardCarrierRows(options: {
   })
 
   return { subtitle, rows }
+}
+
+export interface NodeCardReturnRoute {
+  key: string
+  label: string
+  route: string
+  ok: boolean
+  tone: CarrierTone
+}
+
+function classifyRouteTone(isp: string): CarrierTone {
+  const lower = isp.toLowerCase()
+  if (lower.includes('电信') || lower.includes('telecom') || lower.includes('ct')) return 'telecom'
+  if (lower.includes('移动') || lower.includes('mobile') || lower.includes('cm')) return 'mobile'
+  if (lower.includes('联通') || lower.includes('unicom') || lower.includes('cu')) return 'unicom'
+  if (lower.includes('bgp') || lower.includes('教育') || lower.includes('cernet')) return 'bgp'
+  return 'other-1'
+}
+
+/**
+ * 将 lite-plus-next 上报的实时回程线路按当前 IPv4/IPv6 标签筛选，并按 电信 → 移动 → 联通 排序。
+ */
+export function buildNodeCardReturnRoutes(
+  routes: readonly import('@/types/cfsm').CfsmReturnRoute[] | undefined,
+  ipFamily: ProbeIpFamilyFilter,
+): NodeCardReturnRoute[] {
+  if (!routes || routes.length === 0) return []
+  const matched = routes.filter((item) => {
+    const isV6 = /(?:^|[\s\-_])(?:ipv6|v6)$/i.test(item.isp.trim())
+    return ipFamily === 'ipv6' ? isV6 : !isV6
+  })
+  return matched
+    .map((item, index) => {
+      const label = item.isp.replace(/[\s\-_]*(?:ipv6|v6|ipv4|v4)$/i, '').trim() || item.isp
+      const tone = classifyRouteTone(label)
+      return {
+        key: `${item.isp}-${index}`,
+        label,
+        route: item.route,
+        ok: item.ok,
+        tone,
+      }
+    })
+    .sort((a, b) => CARRIER_PRIORITY_BY_TONE[a.tone] - CARRIER_PRIORITY_BY_TONE[b.tone])
 }

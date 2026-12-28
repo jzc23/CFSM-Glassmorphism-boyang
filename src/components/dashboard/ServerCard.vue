@@ -7,6 +7,7 @@ import AppProgressThin from '@/components/ui/AppProgressThin.vue'
 import { resolveRegionCoordinates } from '@/domain/advanced-tools'
 import {
   buildNodeCardCarrierRows,
+  buildNodeCardReturnRoutes,
   filterProbeEntries,
   type ProbeIpFamilyFilter,
   type ProbeProtocolFilter,
@@ -191,9 +192,19 @@ const carrierProbeView = computed(() => buildNodeCardCarrierRows({
   maxRows: isMini.value ? 2 : 4,
 }))
 
+const liveRoutes = computed(() => buildNodeCardReturnRoutes(
+  props.server.returnRoutes,
+  selectedIpFamily.value,
+))
+
 const hasProbes = computed(() => props.server.latency.length > 0)
 const showProbeControlBar = computed(() => (
-  !isMini.value && (hasProbes.value || props.server.connectivity.ipv4 !== null || props.server.connectivity.ipv6 !== null)
+  !isMini.value && (
+    hasProbes.value
+    || (props.server.returnRoutes?.length ?? 0) > 0
+    || props.server.connectivity.ipv4 !== null
+    || props.server.connectivity.ipv6 !== null
+  )
 ))
 
 function handleKeydown(event: KeyboardEvent): void {
@@ -509,6 +520,24 @@ function hideMissingImage(event: Event): void {
             IPv6
           </button>
         </div>
+      </div>
+
+      <div v-if="!isMini && liveRoutes.length > 0" class="node-routes" aria-label="实时回程线路">
+        <span
+          v-for="item in liveRoutes"
+          :key="item.key"
+          class="node-route-chip"
+          :class="{ 'node-route-chip--degraded': !item.ok }"
+          :title="`${item.label} 实时线路：${item.route}${item.ok ? '' : '（切线/异常）'}`"
+        >
+          <span
+            class="node-probe__dot"
+            :class="`node-probe__dot--${item.tone}`"
+            aria-hidden="true"
+          />
+          <span class="node-route-chip__isp">{{ item.label }}</span>
+          <span class="node-route-chip__name">{{ item.route }}</span>
+        </span>
       </div>
 
       <div v-if="hasProbes" class="node-probes">

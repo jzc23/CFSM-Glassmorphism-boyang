@@ -131,7 +131,14 @@ export interface CfsmServer {
   lastUpdated: NullableNumber
   timestamp: NullableNumber
   latestReportUpdates: LatestReportUpdate[]
+  returnRoutes?: CfsmReturnRoute[]
   systemConfig?: ServerSystemConfig
+}
+
+export interface CfsmReturnRoute {
+  isp: string
+  route: string
+  ok: boolean
 }
 
 export interface SiteConfig {

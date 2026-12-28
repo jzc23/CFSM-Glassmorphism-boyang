@@ -127,6 +127,7 @@ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): Gl
         packetLoss,
       }]
     }),
+    returnRoutes: server.returnRoutes,
     history: {
       latencySeries: probeSeries(server.latencyWindow),
       packetLossSeries: probeSeries(server.packetLossWindow),

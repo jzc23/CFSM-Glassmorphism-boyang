@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildNodeCardCarrierRows,
+  buildNodeCardReturnRoutes,
   classifyCarrierTone,
   detectFilterCapabilities,
   filterProbeEntries,
@@ -133,18 +134,42 @@ describe('node-card-probes (probes.boyang.hu 风格多运营商面板)', () => {
 
     const emptyView = buildNodeCardCarrierRows({
       entries: [],
-      placeholderEntries: untagged,
+      placeholderEntries: [
+        entry({ target: 'ct', label: '电信 TCP', latency: 150 }),
+        entry({ target: 'node_1', label: '电信 ICMP', latency: 155 }),
+        entry({ target: 'cm', label: '移动 TCP', latency: 170 }),
+        entry({ target: 'node_2', label: '移动 ICMP', latency: 175 }),
+        entry({ target: 'cu', label: '联通 TCP', latency: 160 }),
+      ],
       latencySeries: {},
       packetLossSeries: {},
       valueMode: 'avg',
-      maxRows: 3,
+      maxRows: 4,
     })
     expect(emptyView.rows.map((row) => [row.label, row.latencyText, row.lossText])).toEqual([
       ['电信', '- ms', '-%'],
+      ['移动', '- ms', '-%'],
       ['联通', '- ms', '-%'],
     ])
     expect(emptyView.rows[0]?.latencyBars).toHaveLength(20)
     expect(emptyView.rows[0]?.latencyBars.every((bar) => bar.className === 'is-empty')).toBe(true)
     expect(emptyView.rows[0]?.lossBars.every((bar) => bar.className === 'is-empty')).toBe(true)
+  })
+
+  it('实时线路按 IPv4/IPv6 筛选并按 电信 → 移动 → 联通 排序', () => {
+    const routes = [
+      { isp: '联通', route: 'AS9929', ok: true },
+      { isp: '电信', route: 'CN2 GIA', ok: true },
+      { isp: '移动', route: 'CMIN2', ok: false },
+      { isp: '电信-v6', route: '163', ok: true },
+    ]
+    expect(buildNodeCardReturnRoutes(routes, 'ipv4').map((r) => [r.label, r.route, r.ok])).toEqual([
+      ['电信', 'CN2 GIA', true],
+      ['移动', 'CMIN2', false],
+      ['联通', 'AS9929', true],
+    ])
+    expect(buildNodeCardReturnRoutes(routes, 'ipv6').map((r) => [r.label, r.route, r.ok])).toEqual([
+      ['电信', '163', true],
+    ])
   })
 })

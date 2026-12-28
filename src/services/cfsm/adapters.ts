@@ -333,8 +333,27 @@ export function normalizeServer(
     lastUpdated: numberValue(input.last_updated),
     timestamp: numberValue(input.timestamp),
     latestReportUpdates: latestReportUpdates(input.latestReportUpdates),
+    returnRoutes: returnRoutesValue(input.return_routes),
     systemConfig: systemConfig(input.sysConfig),
   }
+}
+
+function returnRoutesValue(value: unknown): import('@/types/cfsm').CfsmReturnRoute[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out: import('@/types/cfsm').CfsmReturnRoute[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const isp = typeof rec.isp === 'string' ? rec.isp.trim() : ''
+    const route = typeof rec.route === 'string' ? rec.route.trim() : ''
+    if (!isp || !route) continue
+    out.push({
+      isp,
+      route,
+      ok: rec.ok !== false,
+    })
+  }
+  return out.length > 0 ? out : undefined
 }
 
 /*

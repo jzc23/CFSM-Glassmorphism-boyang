@@ -2052,9 +2052,63 @@ a {
   color: #6ee7b7;
 }
 
-.node-card--offline .node-probe-controls {
+.node-card--offline .node-probe-controls,
+.node-card--offline .node-routes {
   opacity: 0.5;
   filter: blur(4px);
+}
+
+.node-routes {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.node-route-chip {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 15%);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--muted-base) 14%, transparent);
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+:root[data-theme='dark'] .node-route-chip {
+  background: rgb(255 255 255 / 5%);
+}
+
+.node-route-chip__isp {
+  flex: none;
+  color: var(--muted);
+}
+
+.node-route-chip__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-route-chip--degraded {
+  background: rgb(244 63 94 / 12%);
+  box-shadow: inset 0 0 0 1px rgb(244 63 94 / 30%);
+}
+
+:root[data-theme='dark'] .node-route-chip--degraded {
+  background: rgb(244 63 94 / 15%);
+}
+
+.node-route-chip--degraded .node-route-chip__name {
+  color: var(--destructive);
 }
 
 .node-probes {
